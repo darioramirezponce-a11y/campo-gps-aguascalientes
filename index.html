@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>CampoGPS — Levantamiento de Coordenadas</title>
+  <meta name="description" content="PWA instalable para levantamiento de coordenadas GPS en campo con Leaflet, OpenStreetMap, almacenamiento offline en IndexedDB y exportación GeoJSON/CSV." />
+
+  <!-- PWA & Mobile Meta Tags -->
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="CampoGPS" />
+  <link rel="apple-touch-icon" href="./assets/icon-192.png" />
+  <link rel="icon" type="image/svg+xml" href="./assets/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="./assets/icon-192.png" />
+
+  <!-- Leaflet CSS (cached offline by Service Worker after first visit) -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <!-- App Styles -->
+  <link rel="stylesheet" href="./css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="top-bar">
+      <div class="brand">
+        <img src="./assets/icon.svg" alt="CampoGPS" class="brand-icon" />
+        <div class="brand-text">
+          <h1>CampoGPS · Aguascalientes</h1>
+          <div class="status-row">
+            <span id="network-badge" class="badge badge-online" title="Estado de conexión">
+              <span class="dot"></span> En línea
+            </span>
+            <span class="badge badge-neutral" title="Sistema de coordenadas proyectadas">UTM 13N</span>
+            <span id="point-counter" class="badge badge-neutral">0 pts</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-layer-toggle" type="button" class="icon-btn" aria-label="Cambiar capa de mapa" title="Cambiar entre Mapa y Satélite">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+            <polyline points="2 17 12 22 22 17"></polyline>
+            <polyline points="2 12 12 17 22 12"></polyline>
+          </svg>
+        </button>
+        <button id="btn-install" type="button" class="install-btn hidden" title="Instalar aplicación">
+          Instalar
+        </button>
+      </div>
+    </header>
+
+    <!-- Map Container -->
+    <main class="map-stage">
+      <div id="map" role="application" aria-label="Mapa interactivo de levantamiento GPS"></div>
+
+      <!-- Floating GPS Telemetry Card -->
+      <div class="telemetry-card" aria-live="polite">
+        <div class="telemetry-main">
+          <span id="accuracy-pill" class="accuracy-pill accuracy-idle">
+            <span class="accuracy-dot"></span>
+            <span id="accuracy-text">GPS inactivo</span>
+          </span>
+          <span id="gps-source-tag" class="source-tag hidden">Fijado</span>
+        </div>
+        <div id="coords-readout" class="coords-readout">
+          WGS_1984_UTM_ZONE_13N (EPSG:32613) · Toca GPS o el mapa
+        </div>
+      </div>
+
+      <!-- Manual Tap Hint Toast -->
+      <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+      <!-- Map Side Utility Buttons -->
+      <div class="map-fabs">
+        <button id="btn-center" type="button" class="map-fab" aria-label="Centrar en mi ubicación" title="Centrar en mi ubicación">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="7"></circle>
+            <line x1="12" y1="2" x2="12" y2="5"></line>
+            <line x1="12" y1="19" x2="12" y2="22"></line>
+            <line x1="2" y1="12" x2="5" y2="12"></line>
+            <line x1="19" y1="12" x2="22" y2="12"></line>
+            <circle cx="12" cy="12" r="2" fill="currentColor"></circle>
+          </svg>
+        </button>
+        <button id="btn-manual-mode" type="button" class="map-fab" aria-label="Modo punteo manual" title="Tocar mapa para puntear">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+            <circle cx="12" cy="10" r="3"></circle>
+          </svg>
+        </button>
+      </div>
+    </main>
+
+    <!-- Bottom Action Bar -->
+    <nav class="bottom-bar" aria-label="Acciones principales">
+      <button id="btn-gps-toggle" type="button" class="nav-btn" aria-pressed="false">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M12 2v3M12 19v3M2 12h3M19 12h3"></path>
+          <path d="M4.93 4.93l2.12 2.12M16.95 16.95l2.12 2.12M19.07 4.93l-2.12 2.12M7.05 16.95l-2.12 2.12"></path>
+        </svg>
+        <span id="gps-btn-label">GPS</span>
+      </button>
+
+      <button id="btn-pin" type="button" class="pin-btn">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="12" y1="5" x2="12" y2="19"></line>
+          <line x1="5" y1="12" x2="19" y2="12"></line>
+        </svg>
+        <span>Puntear punto</span>
+      </button>
+
+      <button id="btn-points-list" type="button" class="nav-btn">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="8" y1="6" x2="21" y2="6"></line>
+          <line x1="8" y1="12" x2="21" y2="12"></line>
+          <line x1="8" y1="18" x2="21" y2="18"></line>
+          <line x1="3" y1="6" x2="3.01" y2="6"></line>
+          <line x1="3" y1="12" x2="3.01" y2="12"></line>
+          <line x1="3" y1="18" x2="3.01" y2="18"></line>
+        </svg>
+        <span>Puntos</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Modal: Add / Edit Point Form -->
+  <div id="point-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="point-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="point-modal-title">Registrar punto</h2>
+        <button id="btn-close-point-modal" type="button" class="close-btn" aria-label="Cerrar">&times;</button>
+      </div>
+      <form id="point-form" class="modal-body">
+        <input type="hidden" id="field-id" />
+        <input type="hidden" id="field-lat" />
+        <input type="hidden" id="field-lon" />
+        <input type="hidden" id="field-accuracy" />
+        <input type="hidden" id="field-altitude" />
+        <input type="hidden" id="field-source" />
+
+        <div class="coord-summary">
+          <div>
+            <span class="summary-label">WGS_1984_UTM_ZONE_13N (EPSG:32613)</span>
+            <strong id="modal-coords" class="mono">E 0.00 · N 0.00 m</strong>
+          </div>
+          <span id="modal-accuracy-badge" class="badge badge-neutral">±0.0 m</span>
+        </div>
+
+        <label class="form-field">
+          <span>Categoría</span>
+          <select id="field-category" required>
+            <option value="Poste / Luminaria">Poste / Luminaria</option>
+            <option value="Bache / Daño vial">Bache / Daño vial</option>
+            <option value="Árbol / Área verde">Árbol / Área verde</option>
+            <option value="Vértice de predio">Vértice de predio</option>
+            <option value="Infraestructura / Servicio">Infraestructura / Servicio</option>
+            <option value="Otro">Otro</option>
+          </select>
+        </label>
+
+        <label class="form-field">
+          <span>Condición / Estado</span>
+          <select id="field-status">
+            <option value="Bueno">Bueno</option>
+            <option value="Regular">Regular</option>
+            <option value="Malo / Requiere atención">Malo / Requiere atención</option>
+            <option value="N/A">No aplica</option>
+          </select>
+        </label>
+
+        <label class="form-field">
+          <span>Notas de campo</span>
+          <textarea id="field-note" rows="3" placeholder="Ej. Luminaria apagada, poste inclinado, referencia cercana..."></textarea>
+        </label>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-point" class="btn btn-secondary">Cancelar</button>
+          <button type="submit" id="btn-save-point" class="btn btn-primary">Guardar en dispositivo</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Drawer / Modal: Points List & Export -->
+  <div id="list-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="list-modal-title">
+    <div class="modal-sheet modal-sheet-tall">
+      <div class="modal-header">
+        <div>
+          <h2 id="list-modal-title">Puntos guardados</h2>
+          <p id="list-subtitle" class="modal-subtitle">Almacenados localmente (offline) en IndexedDB</p>
+        </div>
+        <button id="btn-close-list-modal" type="button" class="close-btn" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <div class="export-bar">
+        <button id="btn-export-geojson-utm" type="button" class="btn btn-primary btn-sm" title="Coordenadas proyectadas en EPSG:32613">
+          GeoJSON UTM 13N
+        </button>
+        <button id="btn-export-geojson" type="button" class="btn btn-secondary btn-sm" title="GeoJSON estándar EPSG:4326 con atributos UTM 13N">
+          GeoJSON 4326
+        </button>
+        <button id="btn-export-csv" type="button" class="btn btn-secondary btn-sm">
+          CSV (UTM 13N)
+        </button>
+        <button id="btn-share-geojson" type="button" class="btn btn-ghost btn-sm hidden" title="Compartir GeoJSON UTM 13N">
+          Compartir
+        </button>
+        <button id="btn-clear-all" type="button" class="btn btn-danger-ghost btn-sm" title="Eliminar todos los puntos">
+          Vaciar
+        </button>
+      </div>
+
+      <div class="modal-body list-scroll">
+        <div id="points-list" class="points-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: iOS Install Instructions -->
+  <div id="ios-install-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="ios-modal-title">
+    <div class="modal-sheet">
+      <div class="modal-header">
+        <h2 id="ios-modal-title">Instalar en iPhone / iPad</h2>
+        <button id="btn-close-ios-modal" type="button" class="close-btn" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="modal-body ios-steps">
+        <p>Para instalar <strong>CampoGPS</strong> en tu pantalla de inicio desde Safari:</p>
+        <ol>
+          <li>Toca el botón <strong>Compartir</strong> (cuadro con flecha hacia arriba).</li>
+          <li>Desliza hacia abajo y selecciona <strong>Añadir a pantalla de inicio</strong>.</li>
+          <li>Confirma tocando <strong>Añadir</strong> en la esquina superior derecha.</li>
+        </ol>
+        <p class="ios-note">Una vez instalada, podrás abrirla como app nativa y seguir levantando puntos sin señal.</p>
+        <button id="btn-ok-ios-modal" type="button" class="btn btn-primary btn-full">Entendido</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Leaflet JS (cached offline by Service Worker after first visit) -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+
+  <!-- App Scripts -->
+  <script src="./js/utm.js"></script>
+  <script src="./js/db.js"></script>
+  <script src="./js/export.js"></script>
+  <script src="./js/geo.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
