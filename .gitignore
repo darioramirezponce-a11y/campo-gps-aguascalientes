@@ -1,0 +1,43 @@
+# Environment variables and secrets
+.env
+.env.*
+*.pem
+*.key
+secrets.*
+
+# Local field data and GIS exports (do not commit real surveys)
+*.geojson
+*.csv
+*.kml
+*.kmz
+*.gpx
+*.shp
+*.dbf
+*.shx
+*.prj
+*.cpg
+exports/
+data/
+
+# Dependencies, build outputs, and hosting caches
+node_modules/
+dist/
+build/
+.netlify/
+.vercel/
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+*.swp
+*~
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Editor / IDE settings
+.vscode/
+.idea/
